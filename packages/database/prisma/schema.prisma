@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────────────────────
+
+enum Role {
+  USER
+  OWNER
+  ADMIN
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+// ─────────────────────────────────────────────────────────────
+// USER
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  fullName     String
+  email        String   @unique
+  phone        String?  @unique
+  passwordHash String
+  role         Role     @default(USER)
+  profilePic   String?
+  city         String?
+  state        String?
+  isVerified   Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  businesses Business[] @relation("BusinessOwner")
+  reviews    Review[]
+
+  @@index([email])
+}
+
+// ─────────────────────────────────────────────────────────────
+// CATEGORY / SUBCATEGORY
+// ─────────────────────────────────────────────────────────────
+
+model Category {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  icon        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  subcategories Subcategory[]
+}
+
+model Subcategory {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String
+  description String?
+  categoryId  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category   Category   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  businesses Business[]
+
+  @@unique([categoryId, slug])
+  @@index([categoryId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// BUSINESS (core entity)
+// ─────────────────────────────────────────────────────────────
+
+model Business {
+  id          String  @id @default(uuid())
+  name        String
+  slug        String  @unique
+  description String?
+
+  ownerId       String
+  subcategoryId String
+
+  // location
+  address   String
+  area      String
+  city      String
+  state     String
+  pincode   String
+  latitude  Float?
+  longitude Float?
+
+  // contact
+  phone   String?
+  email   String?
+  website String?
+
+  // verification & status
+  verificationStatus VerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+  isActive           Boolean            @default(true)
+
+  // denormalized rating cache — recalculated whenever a Review changes
+  avgRating   Float @default(0)
+  reviewCount Int   @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner       User             @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  subcategory Subcategory      @relation(fields: [subcategoryId], references: [id], onDelete: Restrict)
+  photos      BusinessPhoto[]
+  hours       OperatingHours[]
+  services    BusinessService[]
+  reviews     Review[]
+
+  @@index([city])
+  @@index([subcategoryId])
+  @@index([ownerId])
+}
+
+model BusinessPhoto {
+  id         String   @id @default(uuid())
+  businessId String
+  url        String
+  caption    String?
+  isPrimary  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+}
+
+model OperatingHours {
+  id         String    @id @default(uuid())
+  businessId String
+  dayOfWeek  DayOfWeek
+  openTime   String // "09:00" — validated as HH:mm at the API layer
+  closeTime  String // "18:00"
+  isClosed   Boolean   @default(false)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, dayOfWeek])
+}
+
+model BusinessService {
+  id          String   @id @default(uuid())
+  businessId  String
+  name        String
+  description String?
+  price       Decimal? @db.Decimal(10, 2)
+  createdAt   DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// REVIEW
+// ─────────────────────────────────────────────────────────────
+
+model Review {
+  id         String   @id @default(uuid())
+  businessId String
+  userId     String
+  rating     Int // 1-5, enforced at API layer with zod
+  comment    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, userId])
+  @@index([businessId])
+}

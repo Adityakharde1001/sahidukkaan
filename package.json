@@ -1,0 +1,18 @@
+{
+  "name": "sahidukkaan",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w @sahidukkaan/api",
+    "db:generate": "npm run generate -w @sahidukkaan/database",
+    "db:migrate": "npm run migrate:dev -w @sahidukkaan/database",
+    "db:studio": "npm run studio -w @sahidukkaan/database",
+    "db:seed": "npm run seed -w @sahidukkaan/database",
+    "dev:web": "npm run dev -w @sahidukkaan/web",
+    "build:web": "npm run build -w @sahidukkaan/web"
+  }
+}

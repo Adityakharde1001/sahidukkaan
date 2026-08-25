@@ -1,0 +1,13 @@
+node_modules/
+
+dist/
+.next/
+
+.env
+.env.local
+.env.*.local
+
+packages/database/generated/
+
+*.log
+.DS_Store
