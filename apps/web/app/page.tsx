@@ -32,6 +32,13 @@ export default function HomePage() {
     }
   }, []);
 
+  function handleLogout() {
+    localStorage.removeItem("sahidukkaan_token");
+    localStorage.removeItem("sahidukkaan_user");
+    setFullName(null);
+    window.location.href = "/login";
+  }
+
   return (
     <main>
       <header className="topbar">
@@ -39,7 +46,12 @@ export default function HomePage() {
         <nav>
           <a href="#discover">Discover</a>
           <a href="#businesses">For businesses</a>
-          {fullName ? <span className="login-button">{fullName}</span> : <Link className="login-button" href="/login">Log in</Link>}
+          {fullName ? (
+            <>
+              <span className="login-button">{fullName}</span>
+              <button type="button" className="login-button" onClick={handleLogout}>Log out</button>
+            </>
+          ) : <Link className="login-button" href="/login">Log in</Link>}
         </nav>
       </header>
 
