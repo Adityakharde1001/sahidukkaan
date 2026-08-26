@@ -32,7 +32,16 @@ async function requestAuth<TInput>(path: string, input: TInput): Promise<AuthRes
   });
 
   if (!response.ok) {
-    throw new Error(`SahiDukkaan API returned ${response.status}`);
+    const body = (await response.json().catch(() => null)) as {
+      error?: { message?: unknown };
+    } | null;
+    const message = body?.error?.message;
+
+    throw new Error(
+      typeof message === "string" && message.trim()
+        ? message
+        : `SahiDukkaan API returned ${response.status}`
+    );
   }
 
   return (await response.json()) as AuthResponse;

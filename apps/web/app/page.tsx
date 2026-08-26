@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import SearchExperience from "@/components/SearchExperience";
 
 const discovery = [
@@ -11,6 +14,24 @@ const discovery = [
 ];
 
 export default function HomePage() {
+  const [fullName, setFullName] = useState<string | null>(null);
+
+  useEffect(() => {
+    const token = localStorage.getItem("sahidukkaan_token")?.trim();
+    const storedUser = localStorage.getItem("sahidukkaan_user");
+
+    if (!token || !storedUser) return;
+
+    try {
+      const user = JSON.parse(storedUser) as { fullName?: unknown };
+
+      if (typeof user.fullName === "string" && user.fullName.trim()) {
+        setFullName(user.fullName);
+      }
+    } catch {
+    }
+  }, []);
+
   return (
     <main>
       <header className="topbar">
@@ -18,7 +39,7 @@ export default function HomePage() {
         <nav>
           <a href="#discover">Discover</a>
           <a href="#businesses">For businesses</a>
-          <Link className="login-button" href="/login">Log in</Link>
+          {fullName ? <span className="login-button">{fullName}</span> : <Link className="login-button" href="/login">Log in</Link>}
         </nav>
       </header>
 

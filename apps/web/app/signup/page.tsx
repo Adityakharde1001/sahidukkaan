@@ -22,8 +22,12 @@ export default function SignupPage() {
       localStorage.setItem("sahidukkaan_token", result.token);
       localStorage.setItem("sahidukkaan_user", JSON.stringify(result.user));
       window.location.href = "/";
-    } catch {
-      setError("We couldn't create your account. Check your details and try again.");
+    } catch (error) {
+      setError(
+        error instanceof Error && error.message
+          ? error.message
+          : "We couldn't create your account. Check your details and try again."
+      );
     } finally {
       setLoading(false);
     }
