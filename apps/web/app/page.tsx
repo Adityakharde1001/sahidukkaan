@@ -1,3 +1,4 @@
+import Link from "next/link";
 import SearchExperience from "@/components/SearchExperience";
 
 const discovery = [
@@ -17,7 +18,7 @@ export default function HomePage() {
         <nav>
           <a href="#discover">Discover</a>
           <a href="#businesses">For businesses</a>
-          <button className="login-button">Log in</button>
+          <Link className="login-button" href="/login">Log in</Link>
         </nav>
       </header>
 
