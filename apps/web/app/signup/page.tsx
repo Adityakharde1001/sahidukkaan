@@ -3,10 +3,15 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { signup } from "@/lib/api";
+import { setStoredAuth } from "@/lib/auth";
+import { useLocale, type SupportedLocale } from "@/lib/i18n";
+import BrandLogo from "@/components/ui/BrandLogo";
 
 export default function SignupPage() {
+  const { locale, t, setLocale } = useLocale();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -15,18 +20,26 @@ export default function SignupPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    if (password.length < 8) {
+      setError(t.auth.passwordMinError);
+      return;
+    }
     setLoading(true);
 
     try {
-      const result = await signup({ fullName, email, password });
-      localStorage.setItem("sahidukkaan_token", result.token);
-      localStorage.setItem("sahidukkaan_user", JSON.stringify(result.user));
+      const result = await signup({
+        fullName,
+        email,
+        password,
+        phone: phone.trim() || undefined,
+      });
+      setStoredAuth(result.token, result.user);
       window.location.href = "/";
-    } catch (error) {
+    } catch (err) {
       setError(
-        error instanceof Error && error.message
-          ? error.message
-          : "We couldn't create your account. Check your details and try again."
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not create your account. Please verify details."
       );
     } finally {
       setLoading(false);
@@ -36,24 +49,42 @@ export default function SignupPage() {
   return (
     <main className="auth-page">
       <div className="auth-card">
-        <Link href="/" className="auth-brand">
-          Sahi<span>Dukkaan</span>
-        </Link>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <BrandLogo href="/" variant="full" size="md" priority />
+          <div className="sd-lang-group" role="group" aria-label={t.nav.langLabel}>
+            {(
+              [
+                { code: "en", label: "EN" },
+                { code: "hi", label: "हि" },
+                { code: "mr", label: "मरा" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                className={`sd-lang-btn ${locale === opt.code ? "is-active" : ""}`}
+                onClick={() => setLocale(opt.code as SupportedLocale)}
+                aria-pressed={locale === opt.code}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="auth-heading">
-          <p className="eyebrow">Join the neighbourhood</p>
-          <h1>Create your account.</h1>
-          <p>Save time finding trusted local businesses around you.</p>
+          <p className="eyebrow">{t.auth.joinEyebrow}</p>
+          <h1>{t.auth.signupTitle}</h1>
+          <p>{t.auth.signupDesc}</p>
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <label>
-            Full name
+            {t.auth.fullNameLabel}
             <input
               type="text"
               value={fullName}
               onChange={(event) => setFullName(event.target.value)}
-              placeholder="Your name"
               autoComplete="name"
               minLength={2}
               required
@@ -61,7 +92,7 @@ export default function SignupPage() {
           </label>
 
           <label>
-            Email
+            {t.auth.emailLabel}
             <input
               type="email"
               value={email}
@@ -73,13 +104,23 @@ export default function SignupPage() {
           </label>
 
           <label>
-            Password
+            {t.auth.phoneOptionalLabel}
+            <input
+              type="tel"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="9822012345"
+              autoComplete="tel"
+            />
+          </label>
+
+          <label>
+            {t.auth.passwordLabel}
             <div className="password-field">
               <input
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="At least 8 characters"
                 autoComplete="new-password"
                 minLength={8}
                 required
@@ -88,32 +129,32 @@ export default function SignupPage() {
                 className="password-toggle"
                 type="button"
                 onClick={() => setShowPassword((visible) => !visible)}
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label={showPassword ? t.auth.hidePass : t.auth.showPass}
                 aria-pressed={showPassword}
               >
-                {showPassword ? (
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.7 10.7 0 0 1 12 4c5.5 0 9.3 5.3 9.3 8s-1.5 4.7-3.8 6.1M6.1 6.1C3.9 7.6 2.7 10 2.7 12c0 2.7 3.8 8 9.3 8 1.1 0 2.2-.2 3.2-.7" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M2.7 12S6.5 4 12 4s9.3 5.3 9.3 8-3.8 8-9.3 8-9.3-5.3-9.3-8Z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                )}
+                {showPassword ? "◡" : "◉"}
               </button>
             </div>
           </label>
 
-          {error && <div className="auth-error" role="alert">{error}</div>}
+          {error && (
+            <div className="auth-error" role="alert">
+              {error}
+            </div>
+          )}
 
           <button className="auth-submit" type="submit" disabled={loading}>
-            {loading ? "Creating account..." : "Create account"}
+            {loading ? t.auth.signingUp : t.auth.signupBtn}
           </button>
+
+          <p style={{ margin: 0, fontSize: 12, color: "var(--sd-muted)", lineHeight: 1.45 }}>
+            By continuing, you acknowledge our <Link href="/terms">{t.footer.terms}</Link> and{" "}
+            <Link href="/privacy">{t.footer.privacy}</Link>.
+          </p>
         </form>
 
         <p className="auth-switch">
-          Already have an account? <Link href="/login">Log in</Link>
+          {t.auth.hasAccount} <Link href="/login">{t.auth.loginBtn}</Link>
         </p>
       </div>
     </main>

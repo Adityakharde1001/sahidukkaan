@@ -8,6 +8,11 @@ dist/
 .env.*.local
 
 packages/database/generated/
+apps/api/uploads/
+apps/api/verification-docs/
 
+*.tsbuildinfo
+.vite/
+.vite-temp/
 *.log
 .DS_Store

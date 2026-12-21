@@ -3,8 +3,12 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { login } from "@/lib/api";
+import { setStoredAuth } from "@/lib/auth";
+import { useLocale, type SupportedLocale } from "@/lib/i18n";
+import BrandLogo from "@/components/ui/BrandLogo";
 
 export default function LoginPage() {
+  const { locale, t, setLocale } = useLocale();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -13,22 +17,15 @@ export default function LoginPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     setError("");
     setLoading(true);
 
     try {
       const result = await login({ email, password });
-
-      localStorage.setItem("sahidukkaan_token", result.token);
-      localStorage.setItem(
-        "sahidukkaan_user",
-        JSON.stringify(result.user)
-      );
-
+      setStoredAuth(result.token, result.user);
       window.location.href = "/";
-    } catch {
-      setError("Invalid email or password.");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : t.auth.invalidCreds);
     } finally {
       setLoading(false);
     }
@@ -37,21 +34,38 @@ export default function LoginPage() {
   return (
     <main className="auth-page">
       <div className="auth-card">
-        <Link href="/" className="auth-brand">
-          Sahi<span>Dukkaan</span>
-        </Link>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <BrandLogo href="/" variant="full" size="md" priority />
+          <div className="sd-lang-group" role="group" aria-label={t.nav.langLabel}>
+            {(
+              [
+                { code: "en", label: "EN" },
+                { code: "hi", label: "हि" },
+                { code: "mr", label: "मरा" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                className={`sd-lang-btn ${locale === opt.code ? "is-active" : ""}`}
+                onClick={() => setLocale(opt.code as SupportedLocale)}
+                aria-pressed={locale === opt.code}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="auth-heading">
-          <p className="eyebrow">Welcome back</p>
-          <h1>Log in to SahiDukkaan.</h1>
-          <p>
-            Continue discovering trusted local businesses around you.
-          </p>
+          <p className="eyebrow">{t.auth.welcomeBack}</p>
+          <h1>{t.auth.loginTitle}</h1>
+          <p>{t.auth.loginDesc}</p>
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <label>
-            Email
+            {t.auth.emailLabel}
             <input
               type="email"
               value={email}
@@ -63,13 +77,17 @@ export default function LoginPage() {
           </label>
 
           <label>
-            Password
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>{t.auth.passwordLabel}</span>
+              <Link href="/forgot-password" style={{ fontSize: 12, fontWeight: 600 }}>
+                {t.auth.forgotPassword}
+              </Link>
+            </div>
             <div className="password-field">
               <input
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="Enter your password"
                 autoComplete="current-password"
                 required
               />
@@ -77,19 +95,10 @@ export default function LoginPage() {
                 className="password-toggle"
                 type="button"
                 onClick={() => setShowPassword((visible) => !visible)}
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label={showPassword ? t.auth.hidePass : t.auth.showPass}
                 aria-pressed={showPassword}
               >
-                {showPassword ? (
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.7 10.7 0 0 1 12 4c5.5 0 9.3 5.3 9.3 8s-1.5 4.7-3.8 6.1M6.1 6.1C3.9 7.6 2.7 10 2.7 12c0 2.7 3.8 8 9.3 8 1.1 0 2.2-.2 3.2-.7" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M2.7 12S6.5 4 12 4s9.3 5.3 9.3 8-3.8 8-9.3 8-9.3-5.3-9.3-8Z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                )}
+                {showPassword ? "◡" : "◉"}
               </button>
             </div>
           </label>
@@ -100,18 +109,13 @@ export default function LoginPage() {
             </div>
           )}
 
-          <button
-            className="auth-submit"
-            type="submit"
-            disabled={loading}
-          >
-            {loading ? "Logging in..." : "Log in"}
+          <button className="auth-submit" type="submit" disabled={loading}>
+            {loading ? t.auth.loggingIn : t.auth.loginBtn}
           </button>
         </form>
 
         <p className="auth-switch">
-          Don't have an account?{" "}
-          <Link href="/signup">Create one</Link>
+          {t.auth.noAccount} <Link href="/signup">{t.auth.signupBtn}</Link>
         </p>
       </div>
     </main>

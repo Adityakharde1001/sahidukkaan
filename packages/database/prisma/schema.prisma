@@ -16,12 +16,16 @@ enum Role {
   USER
   OWNER
   ADMIN
+  SUPPLIER
+  DELIVERY_PARTNER
 }
 
 enum VerificationStatus {
+  SUBMITTED
   PENDING
   VERIFIED
   REJECTED
+  SUSPENDED
 }
 
 enum DayOfWeek {
@@ -34,29 +38,106 @@ enum DayOfWeek {
   SUNDAY
 }
 
+enum BusinessType {
+  RETAIL
+  FOOD
+  SERVICE
+  WHOLESALER
+  HYBRID
+}
+
+enum BusinessMemberRole {
+  OWNER
+  MANAGER
+  STAFF
+  CHEF
+  ACCOUNTANT
+}
+
+enum DocumentType {
+  GST_CERTIFICATE
+  FSSAI_LICENSE
+  SHOP_ACT_LICENSE
+  TRADE_LICENSE
+  OWNER_ID_PROOF
+  ADDRESS_PROOF
+  OTHER
+}
+
 // ─────────────────────────────────────────────────────────────
 // USER
 // ─────────────────────────────────────────────────────────────
 
 model User {
-  id           String   @id @default(uuid())
-  fullName     String
-  email        String   @unique
-  phone        String?  @unique
-  passwordHash String
-  role         Role     @default(USER)
-  profilePic   String?
-  city         String?
-  state        String?
-  isVerified   Boolean  @default(false)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                String    @id @default(uuid())
+  fullName          String
+  email             String    @unique
+  phone             String?   @unique
+  passwordHash      String
+  role              Role      @default(USER)
+  roles             Role[]    @default([USER])
+  profilePic        String?
+  city              String?
+  state             String?
+  preferredLanguage String    @default("en")
+  isVerified        Boolean   @default(false)
+  isActive          Boolean   @default(true)
+  tokenVersion      Int       @default(0)
+  lastLoginAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  businesses Business[] @relation("BusinessOwner")
-  reviews    Review[]
+  businesses          Business[]             @relation("BusinessOwner")
+  verifiedBusinesses  Business[]             @relation("BusinessVerifiedBy")
+  businessMemberships BusinessMember[]
+  uploadedDocuments   VerificationDocument[] @relation("DocumentUploader")
+  reviewedDocuments   VerificationDocument[] @relation("DocumentReviewer")
+  savedBusinesses     SavedBusiness[]
+  enquiries           BusinessEnquiry[]
+  claimRequests       ClaimRequest[]         @relation("ClaimantUser")
+  reviewedClaims      ClaimRequest[]         @relation("ClaimReviewer")
+  reports             BusinessReport[]       @relation("ReportAuthor")
+  consumerOrders      ConsumerOrder[]
+  bookings            BookingRequest[]
+  analyticsEvents     AnalyticsEvent[]       @relation("AnalyticsActor")
+  createdCampaigns    PromotionCampaign[]    @relation("CampaignCreator")
+  reviewedCampaigns   PromotionCampaign[]    @relation("CampaignReviewer")
+  couponClaims        CouponClaim[]
+  couponRedemptions   CouponRedemption[]     @relation("RedemptionCustomer")
+  buyerQuotations     QuotationRequest[]     @relation("BuyerQuotations")
+  quotationMessages   QuotationMessage[]
+  wholesaleOrders     WholesaleOrder[]       @relation("WholesaleBuyer")
+  raisedDisputes      TradeDispute[]         @relation("DisputeAuthor")
+  resolvedDisputes    TradeDispute[]         @relation("DisputeResolver")
+  deliveryPartner     DeliveryPartnerProfile?
+  notifications          Notification[]
+  reviews                Review[]
+  auditLogs              AuditLog[]             @relation("AuditActor")
+  supportTickets         SupportTicket[]        @relation("SupportRequester")
+  resolvedSupportTickets SupportTicket[]        @relation("SupportResolver")
+  passwordResetTokens    PasswordResetToken[]
+  phoneOtpChallenges     PhoneOtpChallenge[]
+  requestedSubscriptions MerchantSubscription[] @relation("SubscriptionRequester")
+  approvedSubscriptions  MerchantSubscription[] @relation("SubscriptionApprover")
 
   @@index([email])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String?
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -104,6 +185,17 @@ model Business {
   ownerId       String
   subcategoryId String
 
+  // canonical workspace capabilities
+  businessType      BusinessType @default(RETAIL)
+  supportsOrdering  Boolean      @default(false)
+  supportsBookings  Boolean      @default(false)
+  supportsWholesale Boolean      @default(false)
+  supportsDelivery  Boolean      @default(false)
+  gstNumber         String?
+  fssaiNumber       String?
+  cuisineTypes      String[]     @default([])
+  priceBand         Int?
+
   // location
   address   String
   area      String
@@ -121,6 +213,11 @@ model Business {
   // verification & status
   verificationStatus VerificationStatus @default(PENDING)
   verifiedAt         DateTime?
+  verifiedById       String?
+  rejectionReason    String?
+  suspensionReason   String?
+  suspendedAt        DateTime?
+  isClaimed          Boolean            @default(true)
   isActive           Boolean            @default(true)
 
   // denormalized rating cache — recalculated whenever a Review changes
@@ -130,16 +227,102 @@ model Business {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  owner       User             @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  subcategory Subcategory      @relation(fields: [subcategoryId], references: [id], onDelete: Restrict)
+  owner       User                   @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  verifiedBy  User?                  @relation("BusinessVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  subcategory Subcategory            @relation(fields: [subcategoryId], references: [id], onDelete: Restrict)
   photos      BusinessPhoto[]
   hours       OperatingHours[]
   services    BusinessService[]
   reviews     Review[]
+  branches      BusinessBranch[]
+  members       BusinessMember[]
+  documents     VerificationDocument[]
+  savedBy        SavedBusiness[]
+  enquiries      BusinessEnquiry[]
+  claimRequests  ClaimRequest[]
+  reports        BusinessReport[]
+  consumerOrders    ConsumerOrder[]
+  bookings          BookingRequest[]
+  analyticsEvents   AnalyticsEvent[]
+  campaigns         PromotionCampaign[]
+  couponRedemptions CouponRedemption[]
+  supplierProfile   SupplierProfile?
+  wholesaleProducts WholesaleProduct[]
+  supplierRfqs        QuotationRequest[]     @relation("SupplierQuotations")
+  wholesaleOrders     WholesaleOrder[]       @relation("SupplierOrders")
+  deliveryAssignments DeliveryAssignment[]
+  supportTickets      SupportTicket[]
+  subscriptions       MerchantSubscription[]
 
   @@index([city])
   @@index([subcategoryId])
   @@index([ownerId])
+  @@index([verificationStatus])
+}
+
+model BusinessBranch {
+  id         String   @id @default(uuid())
+  businessId String
+  name       String
+  isPrimary  Boolean  @default(false)
+  address    String
+  area       String
+  city       String
+  state      String
+  pincode    String
+  latitude   Float?
+  longitude  Float?
+  phone      String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+  @@index([city])
+}
+
+model BusinessMember {
+  id                  String             @id @default(uuid())
+  businessId          String
+  userId              String
+  memberRole          BusinessMemberRole @default(STAFF)
+  canManageCatalogue  Boolean            @default(false)
+  canManageOrders     Boolean            @default(true)
+  canManagePromotions Boolean            @default(false)
+  isActive            Boolean            @default(true)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, userId])
+  @@index([userId])
+}
+
+model VerificationDocument {
+  id             String             @id @default(uuid())
+  businessId     String
+  uploadedById   String
+  documentType   DocumentType
+  title          String
+  documentNumber String?
+  fileUrl        String
+  status         VerificationStatus @default(PENDING)
+  reviewerNotes  String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  uploadedBy User     @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: Cascade)
+  reviewedBy User?    @relation("DocumentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([businessId])
+  @@index([status])
 }
 
 model BusinessPhoto {
@@ -169,16 +352,27 @@ model OperatingHours {
 }
 
 model BusinessService {
-  id          String   @id @default(uuid())
-  businessId  String
-  name        String
-  description String?
-  price       Decimal? @db.Decimal(10, 2)
-  createdAt   DateTime @default(now())
+  id           String   @id @default(uuid())
+  businessId   String
+  name         String
+  description  String?
+  price        Decimal? @db.Decimal(10, 2)
+  itemType     String   @default("SERVICE") // "DISH" | "PRODUCT" | "SERVICE"
+  categoryName String   @default("General")
+  dietaryType  String?  // "VEG" | "NON_VEG" | "EGGETARIAN" | "VEGAN"
+  imageUrl     String?
+  variants     Json?
+  addons       Json?
+  stockQty     Int?
+  isAvailable  Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
 
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business   Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  orderItems ConsumerOrderItem[]
 
   @@index([businessId])
+  @@index([itemType])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -186,17 +380,755 @@ model BusinessService {
 // ─────────────────────────────────────────────────────────────
 
 model Review {
-  id         String   @id @default(uuid())
-  businessId String
-  userId     String
-  rating     Int // 1-5, enforced at API layer with zod
-  comment    String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id            String    @id @default(uuid())
+  businessId    String
+  userId        String
+  rating        Int // 1-5, enforced at API layer with zod
+  comment       String?
+  merchantReply String?
+  repliedAt     DateTime?
+  isHidden      Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reports  BusinessReport[]
 
   @@unique([businessId, userId])
   @@index([businessId])
 }
+
+// ─────────────────────────────────────────────────────────────
+// CUSTOMER BOOKMARKS, ENQUIRIES, CLAIMS & REPORTS
+// ─────────────────────────────────────────────────────────────
+
+model SavedBusiness {
+  id         String   @id @default(uuid())
+  userId     String
+  businessId String
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, businessId])
+  @@index([userId])
+}
+
+enum EnquiryStatus {
+  OPEN
+  IN_PROGRESS
+  RESPONDED
+  CLOSED
+}
+
+model BusinessEnquiry {
+  id            String        @id @default(uuid())
+  businessId    String
+  userId        String?
+  customerName  String
+  customerPhone String
+  customerEmail String?
+  message       String
+  merchantReply String?
+  repliedAt     DateTime?
+  status        EnquiryStatus @default(OPEN)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId])
+  @@index([userId])
+}
+
+enum ClaimStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model ClaimRequest {
+  id             String      @id @default(uuid())
+  businessId     String
+  claimantUserId String
+  businessEmail  String?
+  businessPhone  String?
+  evidenceNote   String
+  status         ClaimStatus @default(PENDING)
+  reviewedById   String?
+  reviewerNotes  String?
+  reviewedAt     DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  claimant   User     @relation("ClaimantUser", fields: [claimantUserId], references: [id], onDelete: Cascade)
+  reviewedBy User?    @relation("ClaimReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([businessId])
+  @@index([status])
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWED
+  RESOLVED
+  DISMISSED
+}
+
+model BusinessReport {
+  id         String       @id @default(uuid())
+  targetType String // "BUSINESS" | "REVIEW"
+  businessId String?
+  reviewId   String?
+  reporterId String?
+  reason     String
+  details    String?
+  status     ReportStatus @default(OPEN)
+  adminNotes String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  review   Review?   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  reporter User?     @relation("ReportAuthor", fields: [reporterId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([businessId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// CONSUMER COMMERCE (ORDERS & TABLE/SERVICE BOOKINGS)
+// Strictly separated from B2B Wholesale Procurement
+// ─────────────────────────────────────────────────────────────
+
+enum ConsumerFulfilmentType {
+  DELIVERY
+  PICKUP
+  DINE_IN
+}
+
+enum ConsumerOrderStatus {
+  PENDING
+  ACCEPTED
+  PROCESSING
+  READY
+  DISPATCHED
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID_COD
+  PAID_ONLINE
+  REFUNDED
+  FAILED
+}
+
+model ConsumerOrder {
+  id                 String                  @id @default(uuid())
+  orderNumber        String                  @unique
+  customerId         String
+  businessId         String
+  branchId           String?
+  fulfilmentType     ConsumerFulfilmentType  @default(PICKUP)
+  status             ConsumerOrderStatus     @default(PENDING)
+  paymentMethod      String                  @default("CASH_ON_DELIVERY")
+  paymentStatus      PaymentStatus           @default(PENDING)
+  deliveryAddress    String?
+  customerPhone      String?
+  notes              String?
+  subtotal           Decimal                 @db.Decimal(10, 2)
+  discountAmount     Decimal                 @default(0) @db.Decimal(10, 2)
+  totalAmount        Decimal                 @db.Decimal(10, 2)
+  promoCode          String?
+  cancellationReason String?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  customer           User                @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  business           Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  items              ConsumerOrderItem[]
+  deliveryAssignment DeliveryAssignment?
+
+  @@index([customerId])
+  @@index([businessId])
+  @@index([status])
+}
+
+model ConsumerOrderItem {
+  id            String   @id @default(uuid())
+  orderId       String
+  serviceId     String?
+  itemName      String
+  unitPrice     Decimal  @db.Decimal(10, 2)
+  quantity      Int
+  variantName   String?
+  addonsSummary String?
+  lineTotal     Decimal  @db.Decimal(10, 2)
+
+  order   ConsumerOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  service BusinessService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+model BookingRequest {
+  id            String        @id @default(uuid())
+  businessId    String
+  userId        String
+  bookingType   String        @default("TABLE") // "TABLE" | "APPOINTMENT"
+  bookingDate   DateTime
+  partySize     Int           @default(2)
+  customerPhone String
+  notes         String?
+  status        BookingStatus @default(PENDING)
+  merchantNote  String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// GENUINE MERCHANT ANALYTICS TELEMETRY (STAGE E)
+// Impressions, visits & clicks are tracked separately from sales/revenue
+// ─────────────────────────────────────────────────────────────
+
+enum AnalyticsEventType {
+  IMPRESSION
+  PROFILE_VIEW
+  SEARCH_APPEARANCE
+  CALL_CLICK
+  DIRECTIONS_CLICK
+  ENQUIRY
+  OFFER_CLAIM
+}
+
+model AnalyticsEvent {
+  id         String             @id @default(uuid())
+  businessId String
+  userId     String?
+  eventType  AnalyticsEventType
+  source     String?
+  createdAt  DateTime           @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation("AnalyticsActor", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, eventType, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// LOCAL MARKETING & PROMOTIONS ENGINE (STAGE F)
+// ─────────────────────────────────────────────────────────────
+
+enum CampaignStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_APPROVAL
+  APPROVED
+  ACTIVE
+  COMPLETED
+  REJECTED
+}
+
+enum OfferType {
+  PERCENTAGE
+  FLAT_DISCOUNT
+  COUPON_CODE
+  COMBO_DEAL
+  SPONSORED_PROMO
+}
+
+model PromotionCampaign {
+  id                   String         @id @default(uuid())
+  businessId           String
+  branchId             String?
+  createdById          String
+  title                String
+  description          String
+  offerType            OfferType      @default(PERCENTAGE)
+  discountPercent      Int?
+  discountFlat         Decimal?       @db.Decimal(10, 2)
+  minOrderAmount       Decimal?       @db.Decimal(10, 2)
+  couponCode           String?        @unique
+  terms                String?
+  targetLocality       String         @default("Shrirampur")
+  audience             String         @default("All Local Customers")
+  budgetAmount         Decimal?       @db.Decimal(10, 2)
+  dailyLimit           Int?
+  totalRedemptionLimit Int?
+  isSponsored          Boolean        @default(false)
+  startDate            DateTime
+  endDate              DateTime
+  status               CampaignStatus @default(DRAFT)
+  reviewedById         String?
+  reviewerNotes        String?
+  reviewedAt           DateTime?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  business    Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  createdBy   User               @relation("CampaignCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  reviewedBy  User?              @relation("CampaignReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  claims      CouponClaim[]
+  redemptions CouponRedemption[]
+
+  @@index([businessId])
+  @@index([status])
+  @@index([targetLocality])
+}
+
+model CouponClaim {
+  id         String    @id @default(uuid())
+  campaignId String
+  userId     String
+  claimCode  String    @unique
+  claimedAt  DateTime  @default(now())
+  isRedeemed Boolean   @default(false)
+  redeemedAt DateTime?
+
+  campaign   PromotionCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  redemption CouponRedemption?
+
+  @@unique([campaignId, userId])
+  @@index([userId])
+}
+
+model CouponRedemption {
+  id              String   @id @default(uuid())
+  campaignId      String
+  claimId         String   @unique
+  userId          String
+  businessId      String
+  orderId         String?
+  discountApplied Decimal  @db.Decimal(10, 2)
+  redeemedById    String?
+  redeemedAt      DateTime @default(now())
+
+  campaign PromotionCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  claim    CouponClaim       @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  user     User              @relation("RedemptionCustomer", fields: [userId], references: [id], onDelete: Cascade)
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+  @@index([businessId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// WHOLESALE B2B ECOSYSTEM & PROCUREMENT (STAGE G)
+// Strictly separated from Consumer Commerce
+// ─────────────────────────────────────────────────────────────
+
+model SupplierProfile {
+  id                 String             @id @default(uuid())
+  businessId         String             @unique
+  gstNumber          String?
+  deliveryCoverage   String             @default("Shrirampur & Nearby Talukas")
+  tradeTerms         String             @default("Net 7 Days / Bank Transfer / UPI")
+  minOrderValue      Decimal?           @db.Decimal(10, 2)
+  verificationStatus VerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([verificationStatus])
+}
+
+model WholesaleProduct {
+  id             String   @id @default(uuid())
+  businessId     String
+  name           String
+  sku            String
+  brand          String?
+  categoryName   String   @default("General Wholesale")
+  unit           String   @default("Kg / Sack")
+  packSize       String   @default("25 Kg")
+  wholesalePrice Decimal  @db.Decimal(10, 2)
+  moq            Int      @default(1)
+  bulkTiers      Json? // Array<{ minQty: number; discountPercent: number }>
+  stockStatus    String   @default("IN_STOCK") // "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK"
+  gstRatePercent Int      @default(5)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  business   Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  quotations QuotationRequest[]
+  orders     WholesaleOrder[]
+
+  @@unique([businessId, sku])
+  @@index([businessId])
+}
+
+enum QuotationStatus {
+  REQUESTED
+  RESPONDED
+  NEGOTIATING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+model QuotationRequest {
+  id                 String          @id @default(uuid())
+  rfqNumber          String          @unique
+  buyerId            String
+  buyerBusinessId    String?
+  supplierBusinessId String
+  productId          String
+  requestedQty       Int
+  targetUnitPrice    Decimal?        @db.Decimal(10, 2)
+  quotedUnitPrice    Decimal?        @db.Decimal(10, 2)
+  status             QuotationStatus @default(REQUESTED)
+  deliveryAddress    String?
+  expiresAt          DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  buyer    User               @relation("BuyerQuotations", fields: [buyerId], references: [id], onDelete: Cascade)
+  supplier Business           @relation("SupplierQuotations", fields: [supplierBusinessId], references: [id], onDelete: Cascade)
+  product  WholesaleProduct   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  messages QuotationMessage[]
+  order    WholesaleOrder?
+
+  @@index([buyerId])
+  @@index([supplierBusinessId])
+  @@index([status])
+}
+
+model QuotationMessage {
+  id                String   @id @default(uuid())
+  quotationId       String
+  senderId          String
+  senderRole        String // "BUYER" | "SUPPLIER"
+  message           String
+  proposedUnitPrice Decimal? @db.Decimal(10, 2)
+  createdAt         DateTime @default(now())
+
+  quotation QuotationRequest @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  sender    User             @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([quotationId])
+}
+
+enum WholesaleOrderStatus {
+  CONFIRMED
+  PROCESSING
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+model WholesaleOrder {
+  id                 String               @id @default(uuid())
+  poNumber           String               @unique
+  quotationId        String?              @unique
+  buyerId            String
+  buyerBusinessId    String?
+  supplierBusinessId String
+  productId          String?
+  itemName           String
+  quantity           Int
+  agreedUnitPrice    Decimal              @db.Decimal(10, 2)
+  subtotal           Decimal              @db.Decimal(12, 2)
+  gstAmount          Decimal              @db.Decimal(10, 2)
+  totalAmount        Decimal              @db.Decimal(12, 2)
+  tradeTerms         String
+  deliveryAddress    String?
+  status             WholesaleOrderStatus @default(CONFIRMED)
+  paymentReconciled  Boolean              @default(false)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  quotation QuotationRequest? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  buyer     User              @relation("WholesaleBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  supplier  Business          @relation("SupplierOrders", fields: [supplierBusinessId], references: [id], onDelete: Cascade)
+  product            WholesaleProduct?   @relation(fields: [productId], references: [id], onDelete: SetNull)
+  invoice            WholesaleInvoice?
+  disputes           TradeDispute[]
+  deliveryAssignment DeliveryAssignment?
+
+  @@index([buyerId])
+  @@index([supplierBusinessId])
+  @@index([status])
+}
+
+model WholesaleInvoice {
+  id            String    @id @default(uuid())
+  orderId       String    @unique
+  invoiceNumber String    @unique
+  taxableValue  Decimal   @db.Decimal(12, 2)
+  gstAmount     Decimal   @db.Decimal(10, 2)
+  totalAmount   Decimal   @db.Decimal(12, 2)
+  issuedAt      DateTime  @default(now())
+  paidAt        DateTime?
+
+  order WholesaleOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+model TradeDispute {
+  id               String        @id @default(uuid())
+  targetType       String // "WHOLESALE_ORDER" | "CONSUMER_ORDER"
+  wholesaleOrderId String?
+  consumerOrderId  String?
+  raisedById       String
+  reason           String
+  details          String
+  status           DisputeStatus @default(OPEN)
+  resolutionNote   String?
+  resolvedById     String?
+  resolvedAt       DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  wholesaleOrder WholesaleOrder? @relation(fields: [wholesaleOrderId], references: [id], onDelete: SetNull)
+  raisedBy       User            @relation("DisputeAuthor", fields: [raisedById], references: [id], onDelete: Cascade)
+  resolvedBy     User?           @relation("DisputeResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([raisedById])
+}
+
+// ─────────────────────────────────────────────────────────────
+// DELIVERY PARTNER & FULFILMENT WORKSPACE (STAGE H)
+// ─────────────────────────────────────────────────────────────
+
+model DeliveryPartnerProfile {
+  id                 String             @id @default(uuid())
+  userId             String             @unique
+  vehicleType        String             @default("Two-Wheeler")
+  vehicleNumber      String?
+  licenseNumber      String?
+  operatingCity      String             @default("Shrirampur")
+  verificationStatus VerificationStatus @default(PENDING)
+  isAvailable        Boolean            @default(false)
+  verifiedAt         DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignments DeliveryAssignment[]
+  issues      DeliveryIssue[]
+
+  @@index([operatingCity])
+  @@index([verificationStatus])
+}
+
+enum DeliveryAssignmentStatus {
+  OFFERED
+  ACCEPTED
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+  ISSUE_REPORTED
+}
+
+model DeliveryAssignment {
+  id                  String                   @id @default(uuid())
+  orderType           String                   @default("CONSUMER_ORDER") // "CONSUMER_ORDER" | "WHOLESALE_ORDER"
+  consumerOrderId     String?                  @unique
+  wholesaleOrderId    String?                  @unique
+  businessId          String
+  partnerId           String?
+  pickupAddress       String
+  dropAddress         String
+  customerPhone       String?
+  status              DeliveryAssignmentStatus @default(OFFERED)
+  proofOfDeliveryNote String?
+  acceptedAt          DateTime?
+  pickedUpAt          DateTime?
+  deliveredAt         DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  consumerOrder  ConsumerOrder?          @relation(fields: [consumerOrderId], references: [id], onDelete: Cascade)
+  wholesaleOrder WholesaleOrder?         @relation(fields: [wholesaleOrderId], references: [id], onDelete: Cascade)
+  business       Business                @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  partner        DeliveryPartnerProfile? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  issues         DeliveryIssue[]
+
+  @@index([status])
+  @@index([partnerId])
+}
+
+model DeliveryIssue {
+  id           String   @id @default(uuid())
+  assignmentId String?
+  partnerId    String
+  summary      String
+  status       String   @default("OPEN") // "OPEN" | "RESOLVED"
+  adminNote    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  assignment DeliveryAssignment?    @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+  partner    DeliveryPartnerProfile @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────
+// IN-APP NOTIFICATIONS & ALERTS (STAGE I)
+// ─────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  category  String   @default("SYSTEM") // "ORDER" | "BOOKING" | "CAMPAIGN" | "VERIFICATION" | "B2B" | "SYSTEM"
+  linkHref  String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// CUSTOMER SUPPORT, GRIEVANCES, AUTH RECOVERY & HONEST MONETIZATION LEDGER
+// ───────────────────────────────────────────────────────────────────────────
+
+enum SupportTicketCategory {
+  GENERAL
+  LISTING_CORRECTION
+  ORDER_ISSUE
+  PARTNER_ONBOARDING
+  GRIEVANCE
+  PRIVACY_LEGAL
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum SubscriptionPlanCode {
+  FREE_PHASE1
+  VERIFIED_GROWTH
+  SPONSORED_SLOT
+  LEAD_PACKAGE
+}
+
+enum SubscriptionStatus {
+  REQUESTED
+  PENDING_PAYMENT
+  ACTIVE
+  CANCELLED
+  EXPIRED
+}
+
+model SupportTicket {
+  id           String                @id @default(uuid())
+  ticketNumber String                @unique
+  userId       String?
+  businessId   String?
+  category     SupportTicketCategory @default(GENERAL)
+  subject      String
+  message      String
+  contactName  String
+  contactEmail String
+  contactPhone String?
+  status       SupportTicketStatus   @default(OPEN)
+  adminNotes   String?
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  user       User?     @relation("SupportRequester", fields: [userId], references: [id], onDelete: SetNull)
+  business   Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  resolvedBy User?     @relation("SupportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId])
+  @@index([businessId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model PhoneOtpChallenge {
+  id         String    @id @default(uuid())
+  userId     String?
+  phone      String
+  purpose    String    @default("LOGIN") // "LOGIN" | "VERIFY_PHONE"
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([phone, createdAt])
+}
+
+model MerchantSubscription {
+  id            String               @id @default(uuid())
+  businessId    String
+  requestedById String
+  approvedById  String?
+  planCode      SubscriptionPlanCode
+  planName      String
+  billingCycle  String               @default("MONTHLY")
+  amountInr     Decimal              @db.Decimal(10, 2)
+  invoiceNumber String               @unique
+  status        SubscriptionStatus   @default(PENDING_PAYMENT)
+  paymentMode   String               @default("OFFLINE_INVOICE_PENDING")
+  notes         String?
+  startsAt      DateTime?
+  endsAt        DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  requestedBy User     @relation("SubscriptionRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  approvedBy  User?    @relation("SubscriptionApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([businessId, status])
+  @@index([requestedById])
+}
+

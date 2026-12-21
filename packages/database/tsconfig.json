@@ -6,8 +6,9 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
+    "rootDir": "src",
     "outDir": "dist",
     "declaration": true
   },
-  "include": ["src", "prisma/seed.ts"]
+  "include": ["src"]
 }

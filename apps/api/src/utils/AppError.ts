@@ -24,4 +24,7 @@ export class AppError extends Error {
   static conflict(message: string, code = "CONFLICT") {
     return new AppError(message, 409, code);
   }
+  static serviceUnavailable(message: string, code = "SERVICE_UNAVAILABLE") {
+    return new AppError(message, 503, code);
+  }
 }

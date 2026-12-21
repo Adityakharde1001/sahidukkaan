@@ -1,4 +1,4 @@
-import { PrismaClient } from "../generated/client";
+import { PrismaClient } from "../generated/client/index.js";
 
 // Singleton pattern: in dev, ts-node-dev / nodemon hot-reloads can create
 // multiple PrismaClient instances and exhaust Postgres connections.
@@ -18,4 +18,4 @@ if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
 }
 
-export * from "../generated/client";
+export * from "../generated/client/index.js";
